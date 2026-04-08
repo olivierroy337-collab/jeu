@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hockey Quiz</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #060e1a; display: flex; justify-content: center; font-family: Arial, sans-serif; }
+#game { width: 100%; max-width: 600px; background: #0a1628; overflow: hidden; position: relative; min-height: 100vh; display: flex; flex-direction: column; }
+#rink-view { width: 100%; height: 280px; position: relative; overflow: hidden; background: #b8d4e8; flex-shrink: 0; }
+#ice-floor { position: absolute; bottom: 0; left: 0; right: 0; height: 100%; background: linear-gradient(to bottom, #c8e8f8 0%, #e8f4fc 60%, #f0f8ff 100%); }
+#rink-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#goal-flash { position: absolute; inset: 0; background: rgba(231,76,60,0.0); pointer-events: none; transition: background 0.1s; z-index: 10; }
+#players-container { position: absolute; inset: 0; pointer-events: none; }
+#puck-fp { position: absolute; width: 18px; height: 8px; background: #111; border-radius: 50%; z-index: 8; transition: left 0.35s ease, bottom 0.35s ease; box-shadow: 0 2px 5px rgba(0,0,0,0.6); transform: translateX(-50%); }
+#hud { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; background: #0d1f3c; flex-shrink: 0; }
+.score-box { display: flex; flex-direction: column; align-items: center; }
+.s-name { font-size: 10px; color: #7f8c8d; }
+.s-num { font-size: 26px; font-weight: 500; line-height: 1; }
+.s-a { color: #e74c3c; } .s-b { color: #95a5a6; }
+#timer { font-size: 20px; font-weight: 500; color: white; font-variant-numeric: tabular-nums; }
+#streak-wrap { display: flex; gap: 3px; padding: 6px 14px; background: #0a1628; flex-shrink: 0; }
+.sdot { width: 12px; height: 12px; border-radius: 50%; background: #1a3a5c; border: 1px solid #2c5282; transition: background 0.3s; }
+.sdot.good { background: #27ae60; border-color: #1e8449; }
+.sdot.bad { background: #e74c3c; border-color: #c0392b; }
+#coach-line { font-size: 11px; color: #f39c12; font-style: italic; text-align: center; padding: 0 14px 4px; min-height: 16px; flex-shrink: 0; }
+#q-area { padding: 8px 14px 4px; background: #0d1f3c; border-top: 1px solid #1a3a5c; flex-shrink: 0; }
+#q-text { font-size: 13px; color: #bdc3c7; margin-bottom: 7px; min-height: 32px; }
+#answers { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.abtn { background: #1a3a5c; border: 1px solid #2c5282; color: #ecf0f1; font-size: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer; text-align: left; }
+.abtn:hover { background: #2c5282; }
+.abtn.correct { background: #1e8449; border-color: #27ae60; }
+.abtn.wrong { background: #922b21; border-color: #e74c3c; }
+.abtn:disabled { cursor: default; }
+#feedback { font-size: 11px; color: #f39c12; text-align: center; padding: 3px 0; min-height: 18px; flex-shrink: 0; }
+#planet-bar { display: flex; align-items: center; gap: 8px; padding: 5px 14px; background: #0a1628; flex-shrink: 0; }
+#planet-label { font-size: 10px; color: #7f8c8d; }
+#planet-prog { flex: 1; height: 8px; background: #1a3a5c; border-radius: 4px; overflow: hidden; }
+#planet-fill { height: 100%; width: 0%; background: #27ae60; border-radius: 4px; transition: width 0.8s; }
+#planet-pct { font-size: 10px; color: #27ae60; min-width: 28px; text-align: right; }
+#overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.88); display: none; align-items: center; justify-content: center; z-index: 30; }
+#overlay.show { display: flex; }
+#ov-box { text-align: center; color: white; padding: 20px; }
+#ov-title { font-size: 22px; font-weight: 500; margin-bottom: 8px; }
+#ov-msg { font-size: 12px; color: #bdc3c7; margin-bottom: 16px; white-space: pre-line; }
+#ov-btn { background: #e74c3c; border: none; color: white; padding: 10px 28px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="overlay" class="show">
+    <div id="ov-box">
+      <div id="ov-title">Hockey Quiz — Vue Joueur</div>
+      <div id="ov-msg">Tu vois la glace comme si T'ÉTAIS le joueur!
+5 bonnes de suite → TON but
+5 mauvaises → but adverse
+3 minutes!</div>
+      <button id="ov-btn" onclick="startGame()">Entrer sur la glace</button>
+    </div>
+  </div>
+  <div id="hud">
+    <div class="score-box"><div class="s-name s-a">Canadiens</div><div class="s-num s-a" id="sc-a">0</div></div>
+    <div id="timer">3:00</div>
+    <div class="score-box"><div class="s-name s-b">Nordiques</div><div class="s-num s-b" id="sc-b">0</div></div>
+  </div>
+  <div id="rink-view">
+    <div id="ice-floor"></div>
+    <canvas id="rink-canvas"></canvas>
+    <div id="goal-flash"></div>
+    <div id="puck-fp"></div>
+    <div id="players-container"></div>
+  </div>
+  <div id="coach-line"></div>
+  <div id="streak-wrap"></div>
+  <div id="q-area">
+    <div id="q-text">Prépare-toi...</div>
+    <div id="answers"></div>
+  </div>
+  <div id="feedback"></div>
+  <div id="planet-bar">
+    <div id="planet-label">&#127757; Planète</div>
+    <div id="planet-prog"><div id="planet-fill"></div></div>
+    <div id="planet-pct">0%</div>
+  </div>
+</div>
+<script>
+var canvas=document.getElementById('rink-canvas');
+var ctx=canvas.getContext('2d');
+function resizeCanvas(){canvas.width=canvas.offsetWidth;canvas.height=canvas.offsetHeight;drawRink();}
+function drawRink(){
+  var W=canvas.width,H=canvas.height;
+  ctx.clearRect(0,0,W,H);
+  var hx=W/2,hy=H*0.18;
+  ctx.strokeStyle='#e8e8e8';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(0,H);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(W,H);ctx.stroke();
+  for(var i=1;i<16;i++){
+    var t=i/16,y=hy+(H-hy)*t;
+    var lE=hx-hx*t,rE=hx+(W-hx)*t;
+    ctx.beginPath();ctx.strokeStyle='rgba(180,210,230,0.3)';ctx.lineWidth=0.5;
+    ctx.moveTo(lE,y);ctx.lineTo(rE,y);ctx.stroke();
+  }
+  drawIL(0.30,'#2980b9',2);
+  drawIL(0.42,'#e74c3c',2.5);
+  drawIL(0.62,'#2980b9',2);
+  drawGoal(W,H,hx,hy);
+}
+function drawIL(pos,color,lw){
+  var W=canvas.width,H=canvas.height,hx=W/2,hy=H*0.18;
+  var y=hy+(H-hy)*pos,lE=hx-hx*pos,rE=hx+(W-hx)*pos;
+  ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=lw;
+  ctx.moveTo(lE,y);ctx.lineTo(rE,y);ctx.stroke();
+}
+function drawGoal(W,H,hx,hy){
+  var pos=0.25,t=pos,y=hy+(H-hy)*pos;
+  var gw=50*t,gh=28*t,gx=hx-gw/2,gy=y-gh;
+  ctx.strokeStyle='#cc3333';ctx.lineWidth=2*t+0.5;
+  ctx.beginPath();ctx.moveTo(gx,y);ctx.lineTo(gx,gy);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(gx+gw,y);ctx.lineTo(gx+gw,gy);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(gx,gy);ctx.lineTo(gx+gw,gy);ctx.stroke();
+  ctx.strokeStyle='rgba(200,200,200,0.5)';ctx.lineWidth=0.5;
+  for(var i=1;i<4;i++){ctx.beginPath();ctx.moveTo(gx+gw*i/4,gy);ctx.lineTo(gx+gw*i/4,y);ctx.stroke();}
+  ctx.beginPath();ctx.moveTo(gx,gy+gh/2);ctx.lineTo(gx+gw,gy+gh/2);ctx.stroke();
+}
+
+var questions=[
+  {q:"Principale cause du réchauffement climatique?",a:["Éruptions volcaniques","Gaz à effet de serre","Déforestation","Météorites"],c:1},
+  {q:"Gaz le plus responsable de l'effet de serre?",a:["Oxygène","Azote","CO₂","Hydrogène"],c:2},
+  {q:"Quelle énergie est renouvelable?",a:["Charbon","Pétrole","Gaz naturel","Solaire"],c:3},
+  {q:"Temps de dégradation d'une bouteille plastique?",a:["10 ans","50 ans","200 ans","450 ans"],c:3},
+  {q:"Animal le plus menacé par la fonte des glaces?",a:["Pingouin","Ours polaire","Baleine","Phoque"],c:1},
+  {q:"Quelle forêt est le poumon de la Terre?",a:["Forêt boréale","Amazonie","Forêt noire","Taïga"],c:1},
+  {q:"Action qui réduit le plus ton empreinte carbone?",a:["Éteindre lumières","Moins de viande rouge","Recycler","Douches courtes"],c:1},
+  {q:"Quel pays émet le plus de CO₂?",a:["USA","Inde","Russie","Chine"],c:3},
+  {q:"Qu'est-ce qu'une éolienne produit?",a:["Eau","Électricité","Chaleur","Gaz"],c:1},
+  {q:"Que signifie biodiversité?",a:["Diversité humaine","Variété du vivant","Types de sols","Espèces marines"],c:1},
+  {q:"Quelle matière se recycle à l'infini?",a:["Plastique","Bois","Verre","Tissu"],c:2},
+  {q:"Combien d'espèces disparaissent chaque jour?",a:["1-2","10-20","50-150","500+"],c:2},
+  {q:"Qu'est-ce que le permafrost?",a:["Sol gelé permanent","Glace de mer","Glacier arctique","Neige compressée"],c:0},
+  {q:"Énergie venant directement du soleil?",a:["Éolienne","Hydraulique","Photovoltaïque","Nucléaire"],c:2},
+];
+var coachLines={
+  good:["C'est ça! Mon pari tient!","Excellent! Je vais être riche!","Continue comme ça champion!"],
+  bad:["Allez! Mon argent est en jeu!","Concentre-toi! J'ai tout misé sur toi!","Pas de panique, on peut encore gagner!"],
+  goal:["BUT!!! JE SUIS RICHE!!!","INCROYABLE! Le coach gagne son pari!"],
+  against:["Non non non! Mon argent!","C'est ma faute d'avoir parié..."]
+};
+var scA=0,scB=0,timeLeft=180,goodStreak=0,badCount=0,planetPct=0;
+var timerInt=null,answered=false,gameActive=false,usedQ=[];
+var fpPlayers=[];
+
+var teamAConfigs=[
+  {x:28,size:52,num:'12',clr:'#e74c3c',bClr:'#c0392b',sr:true},
+  {x:72,size:48,num:'71',clr:'#e74c3c',bClr:'#c0392b',sr:false},
+  {x:16,size:38,num:'27',clr:'#e74c3c',bClr:'#c0392b',sr:true},
+];
+var teamBConfigs=[
+  {x:50,size:40,num:'8', clr:'#2c3e50',bClr:'#1a252f',sr:false},
+  {x:63,size:35,num:'19',clr:'#2c3e50',bClr:'#1a252f',sr:true},
+  {x:37,size:32,num:'44',clr:'#2c3e50',bClr:'#1a252f',sr:false},
+];
+
+function makePlayer(cfg,botPx,container){
+  var s=cfg.size,onRight=cfg.sr;
+  var wrap=document.createElement('div');
+  wrap.style.cssText='position:absolute;left:'+cfg.x+'%;bottom:'+botPx+'px;transform:translateX(-50%);transition:left 1s ease,bottom 0.6s ease;';
+
+  // Stick drawn on canvas — shaft goes from top down, blade lies on ice (bottom=0 of wrap)
+  var shaftH=s*1.1, bladeW=s*0.42, bladeH=Math.max(2,s*0.09);
+  var shaftW=Math.max(2,s*0.07);
+  var canW=Math.ceil(bladeW+shaftW+4), canH=Math.ceil(shaftH+bladeH+2);
+  var sc=document.createElement('canvas');
+  sc.width=canW; sc.height=canH;
+  sc.style.cssText='position:absolute;bottom:0;'+(onRight?'left:'+Math.round(s*0.32)+'px;':'right:'+Math.round(s*0.32)+'px;');
+  var sctx=sc.getContext('2d');
+
+  // shaft angle leans slightly outward
+  var lean=onRight?0.14:-0.14;
+  var shaftTopX=onRight?shaftW/2:canW-shaftW/2;
+  var heelX=shaftTopX+Math.sin(lean)*shaftH;
+  var heelY=shaftH;
+  var toeX=onRight?heelX+bladeW:heelX-bladeW;
+  var toeY=heelY; // blade flat on ice
+
+  // shaft
+  sctx.strokeStyle='#7a4010';sctx.lineWidth=shaftW;sctx.lineCap='round';
+  sctx.beginPath();sctx.moveTo(shaftTopX,0);sctx.lineTo(heelX,heelY);sctx.stroke();
+  // tape rings on shaft
+  sctx.strokeStyle='rgba(0,0,0,0.3)';sctx.lineWidth=shaftW+3;
+  sctx.beginPath();
+  sctx.moveTo(shaftTopX+Math.sin(lean)*shaftH*0.07,shaftH*0.07);
+  sctx.lineTo(shaftTopX+Math.sin(lean)*shaftH*0.12,shaftH*0.12);
+  sctx.stroke();
+  sctx.beginPath();
+  sctx.moveTo(shaftTopX+Math.sin(lean)*shaftH*0.15,shaftH*0.15);
+  sctx.lineTo(shaftTopX+Math.sin(lean)*shaftH*0.20,shaftH*0.20);
+  sctx.stroke();
+  // blade — flat on ice
+  sctx.strokeStyle='#2a2a2a';sctx.lineWidth=bladeH;sctx.lineCap='round';
+  sctx.beginPath();sctx.moveTo(heelX,heelY);sctx.lineTo(toeX,toeY);sctx.stroke();
+  // blade tape
+  sctx.strokeStyle='rgba(0,0,0,0.45)';sctx.lineWidth=bladeH*0.45;
+  sctx.beginPath();sctx.moveTo(heelX,heelY);sctx.lineTo(toeX,toeY);sctx.stroke();
+  // blade toe curve
+  sctx.strokeStyle='#2a2a2a';sctx.lineWidth=bladeH*0.7;
+  sctx.beginPath();sctx.arc(toeX,toeY,bladeH*0.5,0,Math.PI*2);sctx.stroke();
+
+  // head
+  var head=document.createElement('div');
+  head.style.cssText='width:'+Math.round(s*0.55)+'px;height:'+Math.round(s*0.55)+'px;border-radius:50%;background:'+cfg.clr+';border:2px solid '+cfg.bClr+';margin:0 auto 1px;display:flex;align-items:center;justify-content:center;position:relative;';
+  var visor=document.createElement('div');
+  visor.style.cssText='position:absolute;bottom:4px;left:50%;transform:translateX(-50%);width:'+Math.round(s*0.35)+'px;height:'+Math.round(s*0.1)+'px;background:rgba(140,200,255,0.45);border-radius:2px;';
+  head.appendChild(visor);
+  var numSpan=document.createElement('span');
+  numSpan.style.cssText='font-size:'+Math.round(s*0.21)+'px;color:white;font-weight:700;';
+  numSpan.textContent=cfg.num;
+  head.appendChild(numSpan);
+
+  // body
+  var body=document.createElement('div');
+  body.style.cssText='width:'+Math.round(s*0.7)+'px;height:'+Math.round(s*0.65)+'px;background:'+cfg.clr+';border:2px solid '+cfg.bClr+';border-radius:4px 4px 0 0;margin:0 auto;';
+
+  // glove (at stick top)
+  var glove=document.createElement('div');
+  var gSide=onRight?'left':'right';
+  glove.style.cssText='position:absolute;bottom:'+Math.round(s*0.58)+'px;'+gSide+':'+Math.round(-s*0.04)+'px;width:'+Math.round(s*0.25)+'px;height:'+Math.round(s*0.25)+'px;background:'+cfg.clr+';border:1px solid '+cfg.bClr+';border-radius:3px;z-index:2;';
+
+  // legs
+  var legs=document.createElement('div');
+  legs.style.cssText='display:flex;justify-content:space-around;width:'+Math.round(s*0.7)+'px;margin:0 auto;';
+  for(var li=0;li<2;li++){var leg=document.createElement('div');leg.style.cssText='width:'+Math.round(s*0.27)+'px;height:'+Math.round(s*0.18)+'px;background:#1a1a2e;border-radius:0 0 2px 2px;';legs.appendChild(leg);}
+
+  // skates
+  var skates=document.createElement('div');
+  skates.style.cssText='display:flex;justify-content:space-around;width:'+Math.round(s*0.75)+'px;margin:0 auto;';
+  for(var si=0;si<2;si++){var sk=document.createElement('div');sk.style.cssText='width:'+Math.round(s*0.3)+'px;height:'+Math.round(s*0.09)+'px;background:#222;border-radius:1px;';skates.appendChild(sk);}
+
+  wrap.appendChild(sc);
+  wrap.appendChild(head);
+  wrap.appendChild(body);
+  wrap.appendChild(glove);
+  wrap.appendChild(legs);
+  wrap.appendChild(skates);
+  container.appendChild(wrap);
+
+  // blade toe position (as % of rink width) for puck tracking
+  var bladeOffsetPct=onRight?5:-5;
+  return {el:wrap,cfg:cfg,bottom:botPx,bladeOffPct:bladeOffsetPct};
+}
+
+function initFPPlayers(){
+  var c=document.getElementById('players-container');
+  c.innerHTML='';fpPlayers.length=0;
+  teamAConfigs.forEach(function(cfg){fpPlayers.push(makePlayer(cfg,62,c));});
+  teamBConfigs.forEach(function(cfg){fpPlayers.push(makePlayer(cfg,95,c));});
+  // give puck to first team-A player
+  setTimeout(function(){givePuckTo(fpPlayers[0]);},100);
+}
+
+function givePuckTo(player){
+  var puck=document.getElementById('puck-fp');
+  var pLeft=parseFloat(player.el.style.left)||player.cfg.x;
+  var bLeft=pLeft+player.bladeOffPct;
+  // puck bottom = just touching ice = 0 (inside rink-view it's at absolute bottom:0)
+  // blade bottom = wrap's bottom, blade is at wrap's bottom edge
+  var pBottom=player.bottom-2;
+  puck.style.left=bLeft+'%';
+  puck.style.bottom=pBottom+'px';
+}
+
+function animateFP(dir){
+  fpPlayers.forEach(function(p){
+    var jx=(Math.random()-0.5)*14;
+    var jy=(Math.random()-0.5)*10;
+    var isA=p.cfg.clr==='#e74c3c';
+    var nx=p.cfg.x+jx;
+    var nb=p.bottom;
+    if(dir==='attack'){nb=isA?Math.min(110,p.bottom+8):Math.max(85,p.bottom-6);}
+    else if(dir==='defend'){nb=isA?Math.max(55,p.bottom-5):Math.min(115,p.bottom+8);}
+    else{nb=p.bottom+jy;}
+    nx=Math.max(8,Math.min(88,nx));
+    nb=Math.max(50,Math.min(130,nb));
+    p.el.style.left=nx+'%';
+    p.el.style.bottom=nb+'px';
+    p.cfg.x=nx;p.bottom=nb;
+  });
+
+  // Move puck to the right player's blade
+  if(dir==='attack'||dir==='neutral'){
+    setTimeout(function(){givePuckTo(fpPlayers[0]);},80);
+  } else if(dir==='defend'){
+    setTimeout(function(){givePuckTo(fpPlayers[3]||fpPlayers[0]);},80);
+  } else if(dir==='shoot'){
+    // shoot: puck slides from carrier's blade toward far goal
+    var carrier=fpPlayers[0];
+    var puck=document.getElementById('puck-fp');
+    var startLeft=carrier.cfg.x+carrier.bladeOffPct;
+    puck.style.transition='none';
+    puck.style.left=startLeft+'%';
+    puck.style.bottom=carrier.bottom+'px';
+    setTimeout(function(){
+      puck.style.transition='left 0.55s ease, bottom 0.55s ease';
+      puck.style.left=(47+Math.random()*6)+'%';
+      puck.style.bottom='200px';
+    },40);
+    setTimeout(function(){givePuckTo(fpPlayers[0]);},1200);
+  } else if(dir==='goal-against'){
+    var puck=document.getElementById('puck-fp');
+    puck.style.left='50%';
+    puck.style.bottom='15px';
+    setTimeout(function(){givePuckTo(fpPlayers[3]||fpPlayers[0]);},1400);
+  }
+}
+
+function buildStreak(){
+  var w=document.getElementById('streak-wrap');w.innerHTML='';
+  for(var i=0;i<5;i++){var d=document.createElement('div');d.className='sdot'+(i<goodStreak?' good':'');w.appendChild(d);}
+  for(var i=0;i<5;i++){var d=document.createElement('div');d.className='sdot'+(i<badCount?' bad':'');w.appendChild(d);}
+}
+function showCoach(t){
+  var lines=coachLines[t]||[];
+  document.getElementById('coach-line').textContent='Coach: "'+lines[Math.floor(Math.random()*lines.length)]+'"';
+  setTimeout(function(){document.getElementById('coach-line').textContent='';},3000);
+}
+function flashGoal(team){
+  var f=document.getElementById('goal-flash');
+  f.style.background=team==='a'?'rgba(231,76,60,0.35)':'rgba(44,62,80,0.35)';
+  setTimeout(function(){f.style.background='rgba(0,0,0,0)';},700);
+}
+function nextQ(){
+  answered=false;
+  if(usedQ.length>=questions.length)usedQ=[];
+  var idx;do{idx=Math.floor(Math.random()*questions.length);}while(usedQ.indexOf(idx)>=0);
+  usedQ.push(idx);
+  var cq=questions[idx];
+  document.getElementById('q-text').textContent=cq.q;
+  var ans=document.getElementById('answers');ans.innerHTML='';
+  cq.a.forEach(function(txt,i){
+    var b=document.createElement('button');b.className='abtn';b.textContent=txt;
+    (function(ii,bb,q){b.onclick=function(){handleAns(ii,bb,q);};})(i,b,cq);
+    ans.appendChild(b);
+  });
+  document.getElementById('feedback').textContent='';
+  animateFP('neutral');buildStreak();
+}
+function handleAns(idx,btn,cq){
+  if(!gameActive||answered)return;
+  answered=true;
+  var ok=idx===cq.c;
+  document.querySelectorAll('.abtn').forEach(function(b,i){b.disabled=true;if(i===cq.c)b.classList.add('correct');});
+  if(!ok)btn.classList.add('wrong');
+  if(ok){
+    goodStreak++;badCount=0;
+    document.getElementById('feedback').textContent='Bonne réponse! Série: '+goodStreak+'/5';
+    showCoach('good');animateFP('attack');
+    if(goodStreak>=5){
+      goodStreak=0;scA++;document.getElementById('sc-a').textContent=scA;
+      planetPct=Math.min(100,planetPct+15);updatePlanet();
+      document.getElementById('feedback').textContent='BUT DES CANADIENS! Série complète!';
+      flashGoal('a');showCoach('goal');animateFP('shoot');buildStreak();
+    }
+  }else{
+    badCount++;goodStreak=0;
+    document.getElementById('feedback').textContent='Mauvaise réponse... Erreurs: '+badCount+'/5';
+    showCoach('bad');animateFP('defend');
+    if(badCount>=5){
+      badCount=0;scB++;document.getElementById('sc-b').textContent=scB;
+      document.getElementById('feedback').textContent='But des Nordiques! 5 erreurs!';
+      flashGoal('b');showCoach('against');animateFP('goal-against');buildStreak();
+    }
+  }
+  buildStreak();
+  setTimeout(function(){if(gameActive)nextQ();},1700);
+}
+function updatePlanet(){document.getElementById('planet-fill').style.width=planetPct+'%';document.getElementById('planet-pct').textContent=planetPct+'%';}
+function updateTimer(){
+  if(timeLeft<=0){endGame();return;}timeLeft--;
+  var m=Math.floor(timeLeft/60),s=timeLeft%60;
+  document.getElementById('timer').textContent=m+':'+(s<10?'0':'')+s;
+}
+function startGame(){
+  document.getElementById('overlay').classList.remove('show');
+  scA=0;scB=0;timeLeft=180;goodStreak=0;badCount=0;planetPct=0;usedQ=[];
+  document.getElementById('sc-a').textContent='0';document.getElementById('sc-b').textContent='0';
+  updatePlanet();gameActive=true;initFPPlayers();nextQ();
+  if(timerInt)clearInterval(timerInt);timerInt=setInterval(updateTimer,1000);
+}
+function endGame(){
+  gameActive=false;clearInterval(timerInt);
+  document.getElementById('overlay').classList.add('show');
+  var won=scA>scB,draw=scA===scB;
+  document.getElementById('ov-title').textContent=won?'Victoire!':draw?'Égalité!':'Défaite...';
+  document.getElementById('ov-msg').textContent='Canadiens '+scA+' — '+scB+' Nordiques\nPlanète à '+planetPct+'% de verdure!\n'+(won?'Le coach a gagné son pari!':'Le coach a perdu son argent...');
+  document.getElementById('ov-btn').textContent='Rejouer';
+}
+buildStreak();
+window.addEventListener('load',function(){resizeCanvas();});
+window.addEventListener('resize',resizeCanvas);
+setTimeout(resizeCanvas,100);
+</script>
+</body>
+</html>
